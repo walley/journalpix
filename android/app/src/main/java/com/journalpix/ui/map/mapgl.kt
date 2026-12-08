@@ -226,8 +226,9 @@ fun MapGlScreen(
         },
         floatingActionButton = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.End
+                verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End, modifier = Modifier
+                .navigationBarsPadding()
+                .padding(bottom = 90.dp)
             ) {
                 if (addPlaceMode && onPlaceAdded != null) {
                     FloatingActionButton(
@@ -333,8 +334,8 @@ fun MapGlScreen(
     ) { paddingValues ->
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+              .fillMaxSize()
+              .padding(paddingValues)
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -501,8 +502,8 @@ fun MapGlScreen(
             if (mapViewModel.isLoading.value) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
+                      .fillMaxSize()
+                      .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator()

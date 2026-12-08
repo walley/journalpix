@@ -157,8 +157,9 @@ fun OpenMapViewScreen(
         },
         floatingActionButton = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.End
+                verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End, modifier = Modifier
+                .navigationBarsPadding()
+                .padding(bottom = 90.dp)
             ) {
                 if (addPlaceMode && onPlaceAdded != null) {
                     FloatingActionButton(
@@ -361,8 +362,8 @@ fun OpenMapViewScreen(
                                             color = Color.White,
                                             style = MaterialTheme.typography.labelSmall,
                                             modifier = Modifier
-                                                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                              .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                                              .padding(horizontal = 4.dp, vertical = 1.dp)
                                         )
                                     }
                                 }
@@ -434,9 +435,9 @@ fun OpenMapViewScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
-                                .background(Color.Red, RoundedCornerShape(16.dp))
-                                .clip(RoundedCornerShape(16.dp)),
+                              .size(32.dp)
+                              .background(Color.Red, RoundedCornerShape(16.dp))
+                              .clip(RoundedCornerShape(16.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(

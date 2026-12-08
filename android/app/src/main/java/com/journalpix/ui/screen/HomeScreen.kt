@@ -66,7 +66,8 @@ fun HomeScreen(navController:NavController) {
     tripViewModel.getTrips()
   }
 
-  Scaffold(topBar = {
+  Scaffold(
+    contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
     CenterAlignedTopAppBar(title = {Text("JournalPix")}, actions = {
       IconButton(onClick = {
         Log.i(TAG, "onClick: About button — navigating to about")
@@ -85,10 +86,14 @@ fun HomeScreen(navController:NavController) {
       }
     })
   }, floatingActionButton = {
-    FloatingActionButton(onClick = {
-      Log.i(TAG, "onClick: Add Trip FAB — opening create trip dialog")
-      showCreateTripDialog = true
-    }) {
+      FloatingActionButton(
+        onClick = {
+          Log.i(TAG, "onClick: Add Trip FAB — opening create trip dialog")
+          showCreateTripDialog = true
+        }, modifier = Modifier
+          .navigationBarsPadding()
+          .padding(bottom = 90.dp)
+      ) {
       Icon(Icons.Default.Add, contentDescription = "Add Trip")
     }
   }) {paddingValues ->
@@ -120,7 +125,9 @@ fun HomeScreen(navController:NavController) {
             }
           }
         } else {
-          LazyColumn(modifier = Modifier.fillMaxSize()) {
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)
+          ) {
             items(tripViewModel.trips.value) {trip ->
               TripCard(trip = trip, onClick = {
                 Log.i(TAG, "onClick: trip selected — id=${trip.id}, title='${trip.title}', navigating to timeline")

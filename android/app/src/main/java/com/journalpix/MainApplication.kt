@@ -2,9 +2,26 @@ package com.journalpix
 
 import android.app.Application
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.journalpix.data.OfflineStore
+import com.journalpix.util.LocalThumbnailInterceptor
 
-class MainApplication : Application() {
+class MainApplication:Application(), ImageLoaderFactory {
+
+  override fun newImageLoader():ImageLoader {
+    val diskCacheDir = cacheDir.resolve("image_cache")
+    val localThumbDir = cacheDir.resolve("local_thumbs").apply {mkdirs()}
+    return ImageLoader.Builder(this).memoryCache {
+        MemoryCache.Builder(this).maxSizePercent(0.35).build()
+      }.diskCache {
+        DiskCache.Builder().directory(diskCacheDir).maxSizeBytes(256L * 1024 * 1024).build()
+      }.components {
+        add(LocalThumbnailInterceptor(localThumbDir))
+      }.respectCacheHeaders(false).allowRgb565(true).build()
+  }
     override fun onCreate() {
         super.onCreate()
         // Offline-first: load persisted trips / places / photo paths from filesDir

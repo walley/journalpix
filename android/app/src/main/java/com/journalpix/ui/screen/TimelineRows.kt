@@ -1,24 +1,36 @@
 package com.journalpix.ui.screen
 
+import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.journalpix.api.ApiService
 import com.journalpix.models.PhotoResponse
 import com.journalpix.models.PlaceWithPhotos
@@ -28,142 +40,164 @@ import com.journalpix.viewmodel.PhotoViewModel
 
 @Composable
 fun PlaceTimelineRow(
-    number: Int,
-    place: PlaceWithPhotos,
-    isLast: Boolean,
-    onPlaceClick: () -> Unit,
-    onAddPhoto: () -> Unit,
-    resolvedAddresses: Map<String, String>,
-    geocodeLoading: Map<String, Boolean>,
-    onReverseGeocode: (PhotoResponse) -> Unit,
-    modifier: Modifier = Modifier,
-    dragHandle: (@Composable () -> Unit)? = null
+  number:Int,
+  place:PlaceWithPhotos,
+  isLast:Boolean,
+  context:Context,
+  onPlaceClick:() -> Unit,
+  onAddPhoto:() -> Unit,
+  isDragging:Boolean = false,
+  onDragStart:(() -> Unit)? = null,
+  onDrag:((Float) -> Unit)? = null,
+  onDragEnd:(() -> Unit)? = null,
+  onDragCancel:(() -> Unit)? = null,
+  modifier:Modifier = Modifier,
 ) {
-    val lineColor = MaterialTheme.colorScheme.outlineVariant
+  val colorScheme = MaterialTheme.colorScheme
+  val lineColor = colorScheme.outlineVariant
+  val thumbBg = colorScheme.surfaceVariant
+  val currentOnDragStart by rememberUpdatedState(onDragStart)
+  val currentOnDrag by rememberUpdatedState(onDrag)
+  val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+  val currentOnDragCancel by rememberUpdatedState(onDragCancel)
 
-    Row(
+  Layout(
         modifier = modifier
           .fillMaxWidth()
-          .height(IntrinsicSize.Max)
-          .padding(start = 12.dp, end = 12.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .fillMaxHeight()
-        ) {
-            // Vertical timeline line behind number and handle
-            if (!isLast) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 28.dp)
-                            .width(2.dp)
-                            .fillMaxHeight()
-                            .background(lineColor)
-                    )
-                }
-            }
+          .padding(start = 12.dp, end = 12.dp), content = {
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxSize()
+                horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier
+                .width(36.dp)
+                .then(
+                  if (!isLast) {
+                  Modifier.drawBehind {
+                    val strokePx = 2.dp.toPx()
+                    val topPx = 28.dp.toPx()
+                    if (size.height > topPx) {
+                      drawLine(
+                        color = lineColor, start = Offset(size.width / 2f, topPx), end = Offset(size.width / 2f, size.height), strokeWidth = strokePx
+                      )
+                    }
+                  }
+                } else {
+                  Modifier
+                })
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                       .size(28.dp)
                       .clip(CircleShape)
-                      .background(MaterialTheme.colorScheme.primaryContainer)
+                      .background(colorScheme.primaryContainer)
                 ) {
                     Text(
                         "$number",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        style = MaterialTheme.typography.labelMedium, color = colorScheme.onPrimaryContainer
                     )
                 }
-                // Drag handle vertically centered in remaining space
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+                      .weight(1f)
+                      .fillMaxWidth()
+                      .padding(vertical = 4.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                          .size(32.dp)
+                          .clip(CircleShape)
+                          .background(colorScheme.surfaceVariant)
                     ) {
-                        dragHandle?.invoke()
+                      if (onDragStart != null) {
+                        Icon(
+                          Icons.Default.DragHandle,
+                          contentDescription = "Drag to reorder",
+                          tint = if (isDragging) colorScheme.primary else colorScheme.onSurfaceVariant,
+                          modifier = Modifier
+                            .size(28.dp)
+                            .pointerInput(place.id) {
+                              detectDragGesturesAfterLongPress(
+                                onDragStart = {currentOnDragStart?.invoke()},
+                                                               onDragEnd = {currentOnDragEnd?.invoke()},
+                                                               onDragCancel = {currentOnDragCancel?.invoke()},
+                                                               onDrag = {change, dragAmount ->
+                                                                 change.consume()
+                                                                 currentOnDrag?.invoke(dragAmount.y)
+                                                               })
+                            })
+                        }
                     }
                 }
             }
-        }
-        Card(
-            onClick = onPlaceClick,
-            modifier = Modifier
-              .weight(1f)
-              .padding(start = 8.dp, bottom = 12.dp)
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            place.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                        )
-                        place.address?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(
-                            "${place.photos.size} photos",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(onClick = onAddPhoto) {
-                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Add photo")
-                    }
-                }
-                if (place.photos.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
+      Card(
+        onClick = onPlaceClick, modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)
+      ) {
+        Column(modifier = Modifier.padding(12.dp)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        place.photos.take(4).forEach { photo ->
-                            AsyncImage(
-                                model = photoThumbRequest(LocalContext.current, photo, 180),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                  .size(56.dp)
-                                  .clip(RoundedCornerShape(6.dp))
-                            )
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                          place.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold
+                        )
+                        place.address?.takeIf {it.isNotBlank()}?.let {
+                          Text(it, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
                         }
-                        if (place.photos.size > 4) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                  .size(56.dp)
-                                  .clip(RoundedCornerShape(6.dp))
-                                  .background(MaterialTheme.colorScheme.surfaceVariant)
-                            ) {
-                                Text("+${place.photos.size - 4}", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                          "${place.photos.size} photos", style = MaterialTheme.typography.labelSmall, color = colorScheme.primary
+                            )
+                      }
+                      IconButton(onClick = onAddPhoto) {
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Add photo")
+                        }
+                    }
+          val photoCount = place.photos.size
+          if (photoCount > 0) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()
+            ) {
+              val visibleCount = minOf(4, photoCount)
+              for (i in 0 until visibleCount) {
+                val photo = place.photos[i]
+                val thumbRequest = remember(photo.id, photo.thumbnailPath, photo.filePath) {
+                  photoThumbRequest(context, photo, 180)
+                }
+                AsyncImage(
+                  model = thumbRequest, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(thumbBg)
+                )
+              }
+              if (photoCount > 4) {
+                Box(
+                  contentAlignment = Alignment.Center, modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(thumbBg)
+                ) {
+                  Text("+${photoCount - 4}", style = MaterialTheme.typography.labelMedium)
+                }
                             }
                         }
                     }
                 }
             }
+    }) {measurables, constraints ->
+    val railWidthPx = 36.dp.roundToPx()
+    val cardWidthPx = (constraints.maxWidth - railWidthPx).coerceAtLeast(0)
+    val cardPlaceable = measurables[1].measure(
+      constraints.copy(minWidth = cardWidthPx, maxWidth = cardWidthPx, minHeight = 0)
+    )
+    val railPlaceable = measurables[0].measure(
+      Constraints.fixed(width = railWidthPx, height = cardPlaceable.height)
+    )
+    layout(constraints.maxWidth, cardPlaceable.height) {
+      railPlaceable.placeRelative(0, 0)
+      cardPlaceable.placeRelative(railWidthPx, 0)
         }
     }
 }
@@ -300,32 +334,20 @@ fun PlaceTimelineRowPreview() {
                 createdAt = "",
                 photos = emptyList()
             ),
-            isLast = false,
-            onPlaceClick = {},
-            onAddPhoto = {},
-            resolvedAddresses = emptyMap(),
-            geocodeLoading = emptyMap(),
-            onReverseGeocode = {})
+            isLast = false, context = LocalContext.current,
+            onPlaceClick = {}, onAddPhoto = {})
     }
 }
 
-/** Resolves a photo's image source for offline-first loading.
- *
- * Offline photos carry local device paths (`content://...`, `file://...`,
- * absolute device paths) and load directly — no network. Only relative
- * server paths (e.g. `uploads/xxx.jpg`) are converted to public HTTPS URLs
- * via ApiService, which happens for externally-synced images.
- */
 /**
- * Coil request for a small timeline thumbnail. Forces decoding at [targetPx] instead of
- * full camera resolution — decoding multi-megapixel JPEGs during timeline scroll was the
- * main scroll jank source.
+ * Coil request for a small timeline thumbnail. Forces decoding at [targetPx] with
+ * [Precision.INEXACT] and no crossfade animation so scrolling thumbnails snap into place
+ * from memory/disk cache without flickering or decoding multi-megapixel JPEGs.
  */
-fun photoThumbRequest(context: android.content.Context, photo: PhotoResponse, targetPx: Int): ImageRequest =
+fun photoThumbRequest(context:Context, photo:PhotoResponse, targetPx:Int):ImageRequest =
     ImageRequest.Builder(context)
         .data(photoImageUrl(photo))
-        .size(targetPx)
-        .crossfade(true)
+        .size(targetPx).precision(Precision.INEXACT).crossfade(false)
         .build()
 
 fun photoImageUrl(photo: PhotoResponse): String {

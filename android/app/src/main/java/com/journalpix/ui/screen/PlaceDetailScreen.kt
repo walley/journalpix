@@ -424,6 +424,7 @@ fun PlaceDetailScreen(
   }
 
   Scaffold(
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       CenterAlignedTopAppBar(
         title = { Text(if (isCreateMode) "New place" else currentPlace?.name ?: "Place") },
@@ -447,8 +448,10 @@ fun PlaceDetailScreen(
     floatingActionButton = {
       if (!isCreateMode) {
         FloatingActionButton(
-          onClick = { startAddPhoto() },
-          modifier = Modifier.size(48.dp)
+          onClick = { startAddPhoto() }, modifier = Modifier
+            .navigationBarsPadding()
+            .padding(bottom = 90.dp)
+            .size(48.dp)
         ) {
           Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Add photo")
         }
@@ -731,14 +734,12 @@ fun PlaceDetailScreen(
                       val targetTripId = AppSession.validateTripId(effectiveTripId)
                       if (targetTripId != null) {
                         AppSession.mapEditPlaceId.value = placeId
-                        AppSession.mapGeoJson.value = currentPlace?.let { com.journalpix.geo.GeoJson.forPlace(it) }
+                        AppSession.mapGeoJson.value = currentPlace?.let {com.journalpix.geo.GeoJson.forPlace(it)}
                         // Carry the edit target in the route too — deterministic, not just session state
                         navController.navigate("map/$targetTripId?addPlaceMode=true&placeIdForUpdate=$placeId")
                       } else {
                         android.widget.Toast.makeText(
-                          context,
-                          AppSession.tripIdError.value ?: "Invalid trip",
-                          android.widget.Toast.LENGTH_LONG
+                          context, AppSession.tripIdError.value ?: "Invalid trip", android.widget.Toast.LENGTH_LONG
                         ).show()
                       }
                     }
@@ -799,8 +800,7 @@ fun PlaceDetailScreen(
                         modifier = Modifier
                           .size(32.dp)
                           .background(
-                            Color.Red,
-                            RoundedCornerShape(16.dp)
+                            Color.Red, RoundedCornerShape(16.dp)
                           )
                           .clip(RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
@@ -1102,7 +1102,7 @@ private fun PhotoDetailItem(
         contentScale = ContentScale.Crop,
         modifier = Modifier
           .fillMaxSize()
-          .clickable { onImageClick() }
+          .clickable {onImageClick()}
       )
       IconButton(
         onClick = { onDelete() },

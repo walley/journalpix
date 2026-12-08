@@ -58,6 +58,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.journalpix.api.ApiService
 import com.journalpix.ui.map.TripMinimap
+import com.journalpix.ui.map.rememberMinimapHolder
 import com.journalpix.data.OfflineStore
 import com.journalpix.models.PhotoResponse
 import com.journalpix.models.PlaceWithPhotos
@@ -77,17 +78,22 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Calendar
 import java.util.Locale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.navigation.compose.rememberNavController
 import com.journalpix.ui.theme.JournalPixTheme
 
 private const val TAG_TIMELINE = "JPXTS"
+private val DAY_DISPLAY_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TimelineScreen(navController:NavController, tripId:String) {
   val context = LocalContext.current
+  val locale = LocalLocale.current.platformLocale
+  val dragRowHeightPx = with(LocalDensity.current) {72.dp.toPx()}
+  val minimapHolder = rememberMinimapHolder()
   val timelineViewModel:TimelineViewModel = remember {TimelineViewModel()}
   val placeViewModel:PlaceViewModel = remember {PlaceViewModel()}
   val photoViewModel:PhotoViewModel = remember {PhotoViewModel()}
@@ -275,13 +281,6 @@ fun TimelineScreen(navController:NavController, tripId:String) {
     else pickImageLauncher.launch("image/*")
   }
 
-  fun onReverseGeocode(photo:PhotoResponse) {
-    photoViewModel.reverseGeocode(effectiveTripId, photo) {
-      refresh()
-      selectedPlace = timelineViewModel.timeline.value?.timeline?.flatMap {it.places}?.find {p -> p.id == it.id}
-    }
-  }
-
   LaunchedEffect(effectiveTripId) {
     // Always sync on trip selection so real server data replaces any
     // stale/demo data that may be persisted locally in store.json.
@@ -290,37 +289,60 @@ fun TimelineScreen(navController:NavController, tripId:String) {
 
   // The timeline NEVER creates or edits places from map callbacks — a map pick opens the
   // place detail in create mode; this screen only reloads when the store changes:
-  LaunchedEffect(AppSession.placesVersion.value) {
-    Log.i(TAG_TIMELINE, "placesVersion=${AppSession.placesVersion.value} — reloading timeline from OfflineStore")
-    refresh()
-  }
-  // Also reload when unassigned photos change (mass upload adds photos to the pool)
-  LaunchedEffect(AppSession.unassignedPhotosVersion.value) {
-    Log.i(TAG_TIMELINE, "unassignedPhotosVersion=${AppSession.unassignedPhotosVersion.value} — refreshing for pool update")
+  LaunchedEffect(AppSession.placesVersion.value, AppSession.unassignedPhotosVersion.value) {
+    Log.i(TAG_TIMELINE, "Store changed (places=${AppSession.placesVersion.value}, unassigned=${AppSession.unassignedPhotosVersion.value}) — reloading timeline from OfflineStore")
     refresh()
   }
 
   val timeline = timelineViewModel.timeline.value
 
-  // All per-day calculations are done ONCE per timeline reload (remember keyed on the
-  // timeline object) — the LazyColumn only reads these plain values while scrolling
-  val dayModels = remember(timeline) {
+  // All per-day and minimap calculations are done ONCE per timeline reload (remember keyed
+  // on timeline/locale) — the LazyColumn only reads these plain values while scrolling
+  val timelineUi = remember(timeline, locale) {
+    val items = timeline?.timeline.orEmpty()
     var inRangeSeen = 0
-    timeline?.timeline.orEmpty().mapIndexed { dayIndex, dayItem ->
+    val days = items.mapIndexed {dayIndex, dayItem ->
       val rawDate = dayItem.date ?: ""
       val isBeforeAfter = rawDate == OfflineStore.BEFORE_KEY || rawDate == OfflineStore.AFTER_KEY
       if (!isBeforeAfter) inRangeSeen++
+      val dayNumber = if (isBeforeAfter) 0 else inRangeSeen
+      val title = when (rawDate) {
+        OfflineStore.BEFORE_KEY -> "Before Trip"
+        OfflineStore.AFTER_KEY -> "After Trip"
+        else -> "Day $dayNumber"
+      }
+      val subtitle = when (rawDate) {
+        OfflineStore.BEFORE_KEY -> "Photos before the trip dates"
+        OfflineStore.AFTER_KEY -> "Photos after the trip dates"
+        else -> formatTimelineDayDate(rawDate, locale)
+      }
       DayUiModel(
         dayKey = dayItem.date ?: "day-${dayItem.day}-$dayIndex",
-        rawDate = rawDate,
+        rawDate = rawDate, title = title, subtitle = subtitle,
         dayItem = dayItem,
-        isBeforeAfter = isBeforeAfter,
-        dayNumber = if (isBeforeAfter) 0 else inRangeSeen, dayPhotos = dayItem.unassignedPhotos + dayItem.places.flatMap {it.photos}
+        isBeforeAfter = isBeforeAfter, dayNumber = dayNumber, totalPhotoCount = dayItem.unassignedPhotos.size + dayItem.places.sumOf {it.photos.size}
       )
     }
+    val positioned = items.flatMap {it.places}.filter {it.latitude != null && it.longitude != null}
+    val tripDays = items.mapNotNull {it.date}.filter {it != OfflineStore.BEFORE_KEY && it != OfflineStore.AFTER_KEY}.toSet()
+    TimelineUiModel(
+      dayModels = days, positionedPlaces = positioned, tripDays = tripDays
+    )
+  }
+  val dayModels = timelineUi.dayModels
+  val unassignedPhotos = remember(timelineUi.tripDays, AppSession.unassignedPhotosVersion.value) {
+    OfflineStore.getUnassignedPhotos().filter {photo ->
+      val date = photo.takenAt?.localDate?.toString()
+      date == null || !timelineUi.tripDays.contains(date)
+    }
+  }
+  val unassignedRowItems = remember(unassignedPhotos, pendingUnassignedCount) {
+    if (pendingUnassignedCount <= 0) unassignedPhotos
+    else unassignedPhotos + List(pendingUnassignedCount) {idx -> "pending-${idx + 1}"}
   }
 
-  Scaffold(topBar = {
+  Scaffold(
+    contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
     CenterAlignedTopAppBar(title = {
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -352,7 +374,9 @@ fun TimelineScreen(navController:NavController, tripId:String) {
     })
   }, floatingActionButton = {
     Column(
-      horizontalAlignment = Alignment.End
+      horizontalAlignment = Alignment.End, modifier = Modifier
+        .navigationBarsPadding()
+        .padding(bottom = 90.dp)
     ) {
       FloatingActionButton(
         onClick = {
@@ -399,10 +423,10 @@ fun TimelineScreen(navController:NavController, tripId:String) {
           ) {Text("No timeline data")}
         } else {
           LazyColumn(
-            modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)
+            modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)
           ) {
             // Trip description — 4th column under TopBar, scrolls with page
-            item {
+            item(key = "trip-description", contentType = "description") {
               val description = timeline.trip.description
               Card(
                 modifier = Modifier
@@ -433,9 +457,8 @@ fun TimelineScreen(navController:NavController, tripId:String) {
               }
             }
             // Trip minimap — shows all known place positions, tap to open full map
-            item {
-              val allPlaces = timeline.timeline.flatMap { it.places }
-              val positioned = allPlaces.filter { it.latitude != null && it.longitude != null }
+            item(key = "trip-minimap", contentType = "minimap") {
+              val positioned = timelineUi.positionedPlaces
               Box(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -452,8 +475,7 @@ fun TimelineScreen(navController:NavController, tripId:String) {
                   // Same MapLibre GL stack as the big map (mapgl.kt) — openmapview's
                   // MarkerComposable crashed with "doesn't propagate ViewTreeLifecycleOwner"
                   TripMinimap(
-                    places = positioned,
-                    modifier = Modifier.fillMaxSize()
+                    places = positioned, modifier = Modifier.fillMaxSize(), holder = minimapHolder
                   )
                 } else {
                   Box(
@@ -485,19 +507,8 @@ fun TimelineScreen(navController:NavController, tripId:String) {
               }
             }
             // Unassigned photos section
-            val allUnassignedPhotos = OfflineStore.getUnassignedPhotos()
-            // Filter: trip unassigned pool only shows photos without a valid day assignment
-            // (no takenAt date, or takenAt date doesn't match any trip day)
-            val tripDays = timeline?.timeline?.mapNotNull { it.date }?.filter { it != OfflineStore.BEFORE_KEY && it != OfflineStore.AFTER_KEY }?.toSet() ?: emptySet()
-            val unassignedPhotos = allUnassignedPhotos.filter { photo ->
-                photo.takenAt?.localDate?.let { it.toString() }.let { date ->
-                    !tripDays.contains(date)
-                } ?: true  // no takenAt date = truly unassigned
-            }
-            // Combine real photos from store + pending skeleton placeholders
-            val showUnassignedSection = unassignedPhotos.isNotEmpty() || pendingUnassignedCount > 0
-            if (showUnassignedSection) {
-              item {
+            if (unassignedRowItems.isNotEmpty()) {
+              item(key = "unassigned-photos", contentType = "unassigned-photos") {
                 Column(
                   modifier = Modifier
                     .fillMaxWidth()
@@ -512,8 +523,9 @@ fun TimelineScreen(navController:NavController, tripId:String) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                   ) {
                     items(
-                      items = unassignedPhotos + (1..pendingUnassignedCount).map { "pending-" + it },
-                      key = { (it as Any).let { if (it is PhotoResponse) it.id else it.toString() } }) { item: Any ->
+                      items = unassignedRowItems,
+                          key = {item -> if (item is PhotoResponse) item.id else item.toString()},
+                          contentType = {item -> if (item is PhotoResponse) "unassigned-photo" else "unassigned-pending"}) {item:Any ->
                       Column(
                         modifier = Modifier
                           .size(80.dp)
@@ -531,8 +543,11 @@ fun TimelineScreen(navController:NavController, tripId:String) {
                             .clip(RoundedCornerShape(8.dp))
                           ) {
                             if (item is PhotoResponse) {
+                              val thumbReq = remember(item.id, item.thumbnailPath, item.filePath) {
+                                photoThumbRequest(context, item, 240)
+                              }
                               AsyncImage(
-                                model = photoThumbRequest(LocalContext.current, item, 240),
+                                model = thumbReq,
                                 contentDescription = item.caption ?: "Photo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -554,7 +569,7 @@ fun TimelineScreen(navController:NavController, tripId:String) {
                 Spacer(Modifier.height(16.dp))
               }
             }
-            item {
+            item(key = "trip-itinerary-header", contentType = "itinerary-header") {
               Row(modifier = Modifier
                 .fillMaxWidth()
                 .clickable {showEditDatesDialog = true}
@@ -581,12 +596,9 @@ fun TimelineScreen(navController:NavController, tripId:String) {
               val dayItem = dm.dayItem
               val isBeforeAfter = dm.isBeforeAfter
               val expanded = expandedDays[dayKey] ?: true
-              item(key = "day-header-$dayKey") {
+              item(key = "day-header-$dayKey", contentType = "day-header") {
                 DayHeader(
-                  dayNumber = dm.dayNumber,
-                  date = rawDate,
-                  isBeforeAfter = isBeforeAfter,
-                  placeCount = dayItem.places.size, photoCount = dayItem.unassignedPhotos.size + dayItem.places.sumOf {it.photos.size},
+                  title = dm.title, subtitle = dm.subtitle, placeCount = dayItem.places.size, photoCount = dm.totalPhotoCount,
                   expanded = expanded,
                   onToggle = {
                     expandedDays[dayKey] = !(expandedDays[dayKey] ?: true)
@@ -605,7 +617,7 @@ fun TimelineScreen(navController:NavController, tripId:String) {
               // Day unassigned photos section — photos assigned to this day without a location place
               val dayUnassignedPhotos = dayItem.unassignedPhotos
               if (dayUnassignedPhotos.isNotEmpty()) {
-                item(key = "day-unassigned-photos-$dayKey") {
+                item(key = "day-unassigned-photos-$dayKey", contentType = "day-unassigned-photos") {
                   Surface(
                     modifier = Modifier
                       .fillMaxWidth()
@@ -624,9 +636,12 @@ fun TimelineScreen(navController:NavController, tripId:String) {
                       LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                       ) {
-                        items(items = dayUnassignedPhotos, key = {"dayphoto_" + it.id}) {photo ->
+                        items(items = dayUnassignedPhotos, key = {"dayphoto_" + it.id}, contentType = {"day-photo"}) {photo ->
+                          val thumbReq = remember(photo.id, photo.thumbnailPath, photo.filePath) {
+                            photoThumbRequest(context, photo, 180)
+                          }
                           AsyncImage(
-                            model = photoThumbRequest(LocalContext.current, photo, 180),
+                            model = thumbReq,
                             contentDescription = photo.caption ?: "Photo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -644,14 +659,51 @@ fun TimelineScreen(navController:NavController, tripId:String) {
               }
               if (expanded) {
                 itemsIndexed(
-                  items = dayItem.places, key = {placeIndex, place -> "place_${dayKey}_${place.id}_$placeIndex"}) {placeIndex, place ->
+                  items = dayItem.places,
+                             key = {_, place -> "place_${dayKey}_${place.id}"},
+                             contentType = {placeIndex, _ -> if (placeIndex == 0) "place-row-first" else "place-row-with-transport"}) {placeIndex, place ->
                   if (placeIndex > 0) {
                     TransportBetweenRow(
                       place = place, onEdit = {editTransportPlaceId = place.id})
                   }
-                  val isDragging = draggedPlaceId == place.id
-                  val isHoverTarget = hoverTargetIndex == placeIndex && draggedPlaceId != null && !isDragging
-                  Row(
+                  val activeDragId = draggedPlaceId
+                  val isDragging = activeDragId == place.id
+                  val isHoverTarget = activeDragId != null && !isDragging && hoverTargetIndex == placeIndex
+                  PlaceTimelineRow(
+                    number = placeIndex + 1,
+                                   place = place,
+                                   isLast = placeIndex == dayItem.places.lastIndex,
+                                   context = context,
+                                   onPlaceClick = {selectedPlace = place},
+                                   onAddPhoto = {startAddPhoto(place.id)},
+                                   isDragging = isDragging,
+                                   onDragStart = {
+                                     draggedPlaceId = place.id
+                                     dragOffsetY = 0f
+                                     hoverTargetIndex = null
+                                   },
+                                   onDrag = {deltaY ->
+                                     dragOffsetY += deltaY
+                                     val fromIdx = dayItem.places.indexOfFirst {it.id == place.id}
+                                     if (fromIdx >= 0) {
+                                       hoverTargetIndex = (fromIdx + (dragOffsetY / dragRowHeightPx).toInt()).coerceIn(0, dayItem.places.lastIndex)
+                                     }
+                                   },
+                                   onDragEnd = {
+                                     val fromIdx = dayItem.places.indexOfFirst {it.id == place.id}
+                                     val toIdx = hoverTargetIndex ?: (fromIdx + (dragOffsetY / dragRowHeightPx).toInt()).coerceIn(0, dayItem.places.lastIndex)
+                                     draggedPlaceId = null
+                                     dragOffsetY = 0f
+                                     hoverTargetIndex = null
+                                     if (fromIdx != toIdx && fromIdx >= 0 && toIdx >= 0) {
+                                       reorderDayPlaces(dayItem.places, fromIdx, toIdx)
+                                     }
+                                   },
+                                   onDragCancel = {
+                                     draggedPlaceId = null
+                                     dragOffsetY = 0f
+                                     hoverTargetIndex = null
+                                   },
                     modifier = Modifier
                       .fillMaxWidth()
                       .zIndex(if (isDragging) 1f else 0f)
@@ -662,60 +714,10 @@ fun TimelineScreen(navController:NavController, tripId:String) {
                       .graphicsLayer {
                         alpha = if (isDragging) 0.85f else 1f
                         translationY = if (isDragging) dragOffsetY else 0f
-                      }, verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    PlaceTimelineRow(
-                      number = placeIndex + 1,
-                                     place = place,
-                                     isLast = placeIndex == dayItem.places.lastIndex,
-                                     onPlaceClick = {selectedPlace = place},
-                                     onAddPhoto = {startAddPhoto(place.id)},
-                                     resolvedAddresses = photoViewModel.resolvedAddresses,
-                                     geocodeLoading = photoViewModel.geocodeLoadingIds,
-                                     onReverseGeocode = {onReverseGeocode(it)},
-                                     modifier = Modifier.weight(1f),
-                                     dragHandle = {
-                                       Icon(
-                                         Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = if (isDragging) MaterialTheme.colorScheme.primary
-                                         else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier
-                                           .size(28.dp)
-                                           .pointerInput(place.id) {
-                                             detectDragGesturesAfterLongPress(onDragStart = {
-                                               draggedPlaceId = place.id
-                                               dragOffsetY = 0f
-                                               hoverTargetIndex = null
-                                             }, onDragEnd = {
-                                               val fromIdx = dayItem.places.indexOfFirst {it.id == place.id}
-                                               val toIdx = hoverTargetIndex ?: run {
-                                                 val rowHeightPx = 72.dp.toPx()
-                                                 (fromIdx + (dragOffsetY / rowHeightPx).toInt()).coerceIn(0, dayItem.places.lastIndex)
-                                               }
-                                               draggedPlaceId = null
-                                               dragOffsetY = 0f
-                                               hoverTargetIndex = null
-                                               if (fromIdx != toIdx && fromIdx >= 0 && toIdx >= 0) {
-                                                 reorderDayPlaces(dayItem.places, fromIdx, toIdx)
-                                               }
-                                             }, onDragCancel = {
-                                               draggedPlaceId = null
-                                               dragOffsetY = 0f
-                                               hoverTargetIndex = null
-                                             }, onDrag = {change, dragAmount ->
-                                               change.consume()
-                                               dragOffsetY += dragAmount.y
-                                               val rowHeightPx = 72.dp.toPx()
-                                               val fromIdx = dayItem.places.indexOfFirst {it.id == place.id}
-                                               if (fromIdx >= 0) {
-                                                 val hoverIdx = (fromIdx + (dragOffsetY / rowHeightPx).toInt()).coerceIn(0, dayItem.places.lastIndex)
-                                                 hoverTargetIndex = hoverIdx
-                                               }
-                                             })
-                                           })
-                                     })
-                  }
+                      })
                 }
                 if (!isBeforeAfter) {
-                  item(key = "add-place-$dayKey") {
+                  item(key = "add-place-$dayKey", contentType = "add-place") {
                     TextButton(
                       onClick = {
                         Log.i(TAG_TIMELINE, "onClick: 'Add a place' button for day=$rawDate — opening create place dialog")
@@ -742,7 +744,7 @@ fun TimelineScreen(navController:NavController, tripId:String) {
               }
             }
 
-            item {
+            item(key = "add-new-day", contentType = "add-new-day") {
               OutlinedButton(
                 onClick = {
                   timelineViewModel.addNewDay(effectiveTripId)
@@ -1082,38 +1084,14 @@ fun TimelineScreen(navController:NavController, tripId:String) {
 
 @Composable
 private fun DayHeader(
-  dayNumber:Int,
-  date:String,
-  isBeforeAfter:Boolean = false,
+  title:String,
+  subtitle:String,
   placeCount:Int,
   photoCount:Int,
   expanded:Boolean,
   onToggle:() -> Unit,
   onAddPhoto:() -> Unit,
 ) {
-  val locale = LocalLocale.current.platformLocale
-  val isBefore = date == OfflineStore.BEFORE_KEY
-  val isAfter = date == OfflineStore.AFTER_KEY
-
-  val display = when {
-    isBefore -> "Photos before the trip dates"
-    isAfter -> "Photos after the trip dates"
-    else -> try {
-      val d = LocalDate.parse(date)
-      val weekday = d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
-      val md = d.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
-      "$weekday, $md"
-    } catch (_:Exception) {
-      date
-    }
-  }
-
-  val title = when {
-    isBefore -> "Before Trip"
-    isAfter -> "After Trip"
-    else -> "Day $dayNumber"
-  }
-
   Surface(
     tonalElevation = 1.dp, modifier = Modifier
       .fillMaxWidth()
@@ -1130,7 +1108,7 @@ private fun DayHeader(
       Spacer(Modifier.width(8.dp))
       Column(modifier = Modifier.weight(1f)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(display, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
       Text(
         "$placeCount places · $photoCount photos", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1195,18 +1173,35 @@ fun TimelineScreenPreview() {
 @Composable
 fun DayHeaderPreview() {
   JournalPixTheme {
-    DayHeader(dayNumber = 1, date = "2025-05-15", isBeforeAfter = false, placeCount = 3, photoCount = 12, expanded = true, onToggle = {}, onAddPhoto = {})
+    DayHeader(title = "Day 1", subtitle = "Thu, May 15, 2025", placeCount = 3, photoCount = 12, expanded = true, onToggle = {}, onAddPhoto = {})
   }
+}
+
+private fun formatTimelineDayDate(date:String, locale:Locale):String = try {
+  val d = LocalDate.parse(date)
+  val weekday = d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+  val md = d.format(DAY_DISPLAY_FORMATTER)
+  "$weekday, $md"
+} catch (_:Exception) {
+  date
 }
 
 /** Precomputed per-day display values — computed once per timeline reload, never while scrolling. */
 private data class DayUiModel(
-  val dayKey: String,
-  val rawDate: String,
-  val dayItem: com.journalpix.models.TimelineItem,
-  val isBeforeAfter: Boolean,
-  val dayNumber: Int,
-  val dayPhotos: List<com.journalpix.models.PhotoResponse>
+  val dayKey:String,
+  val rawDate:String,
+  val title:String,
+  val subtitle:String,
+  val dayItem:com.journalpix.models.TimelineItem,
+  val isBeforeAfter:Boolean,
+  val dayNumber:Int,
+  val totalPhotoCount:Int,
+)
+
+private data class TimelineUiModel(
+  val dayModels:List<DayUiModel>,
+  val positionedPlaces:List<PlaceWithPhotos>,
+  val tripDays:Set<String>,
 )
 
 @Composable

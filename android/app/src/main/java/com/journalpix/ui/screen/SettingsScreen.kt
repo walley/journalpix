@@ -1,17 +1,20 @@
 package com.journalpix.ui.screen
 
-import android.os.Bundle
 import android.util.Log
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.fragment.app.FragmentContainerView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
-import androidx.preference.SwitchPreferenceCompat
-import com.journalpix.R
 
 private const val TAG_SETTINGS = "JPXSS"
 
@@ -24,47 +27,65 @@ fun isSyncEnabled(context: android.content.Context): Boolean {
     .getBoolean(PREF_SYNC_ENABLED, false)
 }
 
-/** Native Android settings fragment (PreferenceFragmentCompat). */
-class SettingsFragment : PreferenceFragmentCompat() {
-  override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-    Log.i(TAG_SETTINGS, "onCreatePreferences: building native settings screen, rootKey='$rootKey'")
-    val screen = preferenceManager.createPreferenceScreen(requireContext())
-    SwitchPreferenceCompat(requireContext()).apply {
-      key = PREF_SYNC_ENABLED
-      title = "Synchronization"
-      summary = "Sync trips, places and photos with the server (off = fully offline, no network access)"
-      setDefaultValue(false)
-      isIconSpaceReserved = false
-    }.also { screen.addPreference(it) }
-    preferenceScreen = screen
-  }
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(navController: NavController) {
-  Log.i(TAG_SETTINGS, "SettingsScreen: rendering native settings fragment")
-  AndroidView(
-    modifier = Modifier.fillMaxSize(),
-    factory = { ctx ->
-      FragmentContainerView(ctx).apply {
-        id = R.id.settings_fragment_container
-      }
-    },
-    update = { container ->
-      val fm = (container.context as? androidx.fragment.app.FragmentActivity)
-        ?.supportFragmentManager
-      if (fm != null && fm.findFragmentByTag("settings") == null) {
-        // Commit only once the container is attached to the window, otherwise
-        // the transaction is silently dropped and the settings screen stays empty
-        container.post {
-          if (fm.findFragmentByTag("settings") == null) {
-            Log.i(TAG_SETTINGS, "Attaching SettingsFragment to container")
-            fm.beginTransaction()
-              .replace(R.id.settings_fragment_container, SettingsFragment(), "settings")
-              .commitAllowingStateLoss()
+  Log.i(TAG_SETTINGS, "SettingsScreen: rendering settings screen")
+  val context = LocalContext.current
+  var syncEnabled by remember {
+    mutableStateOf(isSyncEnabled(context))
+  }
+
+  Scaffold(
+    topBar = {
+      CenterAlignedTopAppBar(title = {Text("Settings")}, navigationIcon = {
+        if (navController.previousBackStackEntry != null) {
+          IconButton(onClick = {navController.popBackStack()}) {
+            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
           }
+          }
+        })
+    }) {paddingValues ->
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(paddingValues)
+        .verticalScroll(rememberScrollState())
+        .padding(16.dp)
+        .padding(bottom = 90.dp)
+    ) {
+      Card(
+        modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column(
+            modifier = Modifier.weight(1f)
+          ) {
+            Text(
+              text = "Synchronization", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "Sync trips, places and photos with the server (off = fully offline, no network access)",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Switch(
+            checked = syncEnabled, onCheckedChange = {checked ->
+              Log.i(TAG_SETTINGS, "Synchronization toggled: $checked")
+              syncEnabled = checked
+              PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean(PREF_SYNC_ENABLED, checked).apply()
+            })
         }
       }
     }
-  )
+  }
 }

@@ -45,6 +45,7 @@ fun AboutScreen(navController: NavController) {
     val scrollState = rememberScrollState()
 
     Scaffold(
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text("About JournalPix") },
@@ -58,18 +59,19 @@ fun AboutScreen(navController: NavController) {
     ) { paddingValues ->
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(scrollState)
-                .padding(16.dp),
+              .fillMaxSize()
+              .padding(paddingValues)
+              .verticalScroll(scrollState)
+              .padding(16.dp)
+              .padding(bottom = 90.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // App Icon
             Box(
                 modifier = Modifier
-                    .size(120.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
-                    .clip(CircleShape),
+                  .size(120.dp)
+                  .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                  .clip(CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -256,8 +258,8 @@ fun AboutScreen(navController: NavController) {
 fun FeatureItem(title: String, description: String) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+          .fillMaxWidth()
+          .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -279,8 +281,8 @@ fun FeatureItem(title: String, description: String) {
 fun TechBadge(text: String, color: Color) {
     Box(
         modifier = Modifier
-            .background(color.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+          .background(color.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+          .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Text(
             text = text,
@@ -302,8 +304,8 @@ fun LinkCard(icon: ImageVector, title: String, description: String, url: String)
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+              .fillMaxWidth()
+              .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(

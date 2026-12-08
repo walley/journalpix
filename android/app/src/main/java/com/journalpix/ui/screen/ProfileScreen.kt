@@ -1,26 +1,31 @@
 package com.journalpix.ui.screen
 
 import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +45,7 @@ import kotlinx.coroutines.launch
 
 private const val TAG_PROFILE = "JPXPS"
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(navController: NavController) {
   Log.i(TAG_PROFILE, "ProfileScreen: rendering, isLoggedIn=${AppSession.isLoggedIn.value}, user=${AppSession.currentUser.value?.user?.email}")
@@ -74,11 +80,8 @@ fun ProfileScreen(navController: NavController) {
     val result = com.journalpix.util.NominatimClient.reverseGeocode(loc.first, loc.second)
     val addr = result.getOrNull()
     Log.i(TAG_PROFILE, "Home reverse geocode result: success=${result.isSuccess}, addr='$addr', error=${result.exceptionOrNull()?.message}")
-    // Clear only AFTER the geocode finished — clearing first would change the
-    // LaunchedEffect key and cancel this very coroutine
     AppSession.pendingHomeLocation.value = null
     if (!addr.isNullOrBlank()) {
-      // Save the geocoded address directly — it shows in the Home row immediately
       AppSession.saveHomeAddress(context, addr)
       android.widget.Toast.makeText(context, "Home set: $addr", android.widget.Toast.LENGTH_LONG).show()
     } else {
@@ -88,80 +91,86 @@ fun ProfileScreen(navController: NavController) {
     }
   }
 
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .padding(24.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Center
-  ) {
-    if (user != null) {
-      Text("Signed in as", style = MaterialTheme.typography.bodyMedium)
-      Text(user.user.name, style = MaterialTheme.typography.titleLarge)
-      Text(user.user.email, style = MaterialTheme.typography.bodyMedium)
-      Spacer(Modifier.height(24.dp))
-      Button(onClick = {
-        Log.i(TAG_PROFILE, "Logout clicked")
-        AppSession.clear()
-        AppSession.currentTripId.value = ""
-        navController.navigate("auth") {
-          popUpTo(0) { inclusive = true }
+  Scaffold(
+    topBar = {
+      CenterAlignedTopAppBar(
+        title = {Text("User Profile")})
+    }) {paddingValues ->
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(paddingValues)
+        .verticalScroll(rememberScrollState())
+        .padding(24.dp)
+        .padding(bottom = 90.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center
+    ) {
+      if (user != null) {
+        Text("Signed in as", style = MaterialTheme.typography.bodyMedium)
+        Text(user.user.name, style = MaterialTheme.typography.titleLarge)
+        Text(user.user.email, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = {
+          Log.i(TAG_PROFILE, "Logout clicked")
+          AppSession.clear()
+          AppSession.currentTripId.value = ""
+          navController.navigate("auth") {
+            popUpTo(0) {inclusive = true}
+          }
+        }) {
+          Text("Log out")
         }
-      }) {
-        Text("Log out")
+      } else {
+        Text("Not signed in", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = {
+          Log.i(TAG_PROFILE, "Login button clicked — opening auth screen")
+          navController.navigate("auth")
+        }) {
+          Text("Log in")
+        }
       }
-    } else {
-      Text("Not signed in", style = MaterialTheme.typography.titleLarge)
-      Spacer(Modifier.height(24.dp))
+      Spacer(Modifier.height(32.dp))
       Button(onClick = {
-        Log.i(TAG_PROFILE, "Login button clicked — opening auth screen")
-        navController.navigate("auth")
+        Log.i(TAG_PROFILE, "Export tapped — launching file picker")
+        exportLauncher.launch("journalpix-export.zip")
       }) {
-        Text("Log in")
+        Text("Export journal (ZIP)")
+      }
+      Spacer(Modifier.height(12.dp))
+      Button(onClick = {
+        Log.i(TAG_PROFILE, "Import tapped — launching file picker")
+        importLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+      }) {
+        Text("Import journal (ZIP)")
+      }
+      Spacer(Modifier.height(32.dp))
+      // Home address: "🏠 Home: <address> (map)(pen)"
+      Row(
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
+      ) {
+        val home = AppSession.homeAddress.value
+        Text(
+          text = if (home.isNullOrBlank()) "🏠 Home: not set" else "🏠 Home: $home", style = MaterialTheme.typography.bodyMedium
+        )
+        IconButton(onClick = {
+          Log.i(TAG_PROFILE, "Home map icon tapped — opening map to pick home location")
+          val currentTrip = AppSession.currentTripId.value.ifBlank {"demo-trip-1"}
+          AppSession.mapPickHome.value = true
+          navController.navigate("map/$currentTrip?addPlaceMode=true")
+        }) {
+          Icon(Icons.Default.Map, contentDescription = "Pick home on map")
+        }
+        IconButton(onClick = {
+          Log.i(TAG_PROFILE, "Home pen icon tapped — manual edit")
+          homeEditText = AppSession.homeAddress.value ?: ""
+          showHomeEditDialog = true
+        }) {
+          Icon(Icons.Default.Edit, contentDescription = "Edit home address")
+        }
       }
     }
-     Spacer(Modifier.height(32.dp))
-     Button(onClick = {
-       Log.i(TAG_PROFILE, "Export tapped — launching file picker")
-       exportLauncher.launch("journalpix-export.zip")
-     }) {
-       Text("Export journal (ZIP)")
-     }
-     Spacer(Modifier.height(12.dp))
-     Button(onClick = {
-       Log.i(TAG_PROFILE, "Import tapped — launching file picker")
-       importLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-     }) {
-       Text("Import journal (ZIP)")
-     }
-     Spacer(Modifier.height(32.dp))
-     // Home address: "🏠 Home: <address> (map)(pen)"
-     Row(
-       verticalAlignment = Alignment.CenterVertically,
-       modifier = Modifier.fillMaxWidth()
-     ) {
-       Text(
-         text = "🏠 Home: ${AppSession.homeAddress.value?.takeIf { it.isNotBlank() } ?: "Not set"}",
-         style = MaterialTheme.typography.bodyLarge,
-         modifier = Modifier.weight(1f)
-       )
-       IconButton(onClick = {
-         Log.i(TAG_PROFILE, "Home map icon tapped — opening big map to pick home location")
-         AppSession.mapPickHome.value = true
-         AppSession.mapEditPlaceId.value = null
-         AppSession.mapGeoJson.value = null
-         navController.navigate("map/home")
-       }) {
-         Icon(Icons.Default.Map, contentDescription = "Pick home on map")
-       }
-       IconButton(onClick = {
-         Log.i(TAG_PROFILE, "Home pen icon tapped — manual edit")
-         homeEditText = AppSession.homeAddress.value ?: ""
-         showHomeEditDialog = true
-       }) {
-         Icon(Icons.Default.Edit, contentDescription = "Edit home address")
-       }
-     }
   }
 
   if (showHomeEditDialog) {

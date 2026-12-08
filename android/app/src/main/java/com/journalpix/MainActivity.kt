@@ -50,6 +50,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.InputStream
 
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.navigationBarsPadding
+
 private const val TAG_MAIN = "JPXMA"
 
 class MainActivity : androidx.fragment.app.FragmentActivity() {
@@ -57,6 +60,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private lateinit var tripViewModel: TripViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
+      enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         photoViewModel = ViewModelProvider(this)[PhotoViewModel::class.java]
@@ -81,152 +85,99 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             navBackStackEntry?.arguments?.getString("tripId") ?: ""
                     }
 
-                    Scaffold(
-                        bottomBar = {
-                            // Show nav bar only on real main destinations — currentRoute is null on first frame
-                            if (currentRoute != null && currentRoute != "auth") {
-                                // Floating rounded navigation bar near the very bottom
-                                NavigationBar(
-                                    modifier = Modifier
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                                        .clip(RoundedCornerShape(24.dp)),
-                                    tonalElevation = 4.dp
-                                ) {
-                                    NavigationBarItem(
-                                        selected = currentRoute == "home",
-                                        onClick = {
-                                            Log.i(TAG_MAIN, "Nav: home")
-                                            navController.navigate("home") {
-                                                popUpTo("home") { inclusive = true }
-                                                launchSingleTop = true
-                                            }
-                                        },
-                                        icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                                        label = { Text("Home") }
-                                    )
-                                    NavigationBarItem(
-                                        selected = currentRoute == "profile",
-                                        onClick = {
-                                            Log.i(TAG_MAIN, "Nav: profile (user) — screen not implemented yet")
-                                            navController.navigate("profile")
-                                        },
-                                        icon = { Icon(Icons.Default.Person, contentDescription = "User") },
-                                        label = { Text("User") }
-                                    )
-                                    NavigationBarItem(
-                                        selected = currentRoute == "settings",
-                                        onClick = {
-                                            Log.i(TAG_MAIN, "Nav: settings — screen not implemented yet")
-                                            navController.navigate("settings")
-                                        },
-                                        icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-                                        label = { Text("Settings") }
-                                    )
-                                    NavigationBarItem(
-                                        selected = currentRoute == "about",
-                                        onClick = {
-                                            Log.i(TAG_MAIN, "Nav: about")
-                                            navController.navigate("about")
-                                        },
-                                        icon = { Icon(Icons.Default.Info, contentDescription = "About") },
-                                        label = { Text("About") }
-                                    )
-                                }
-                            }
-                        }
-                    ) { paddingValues ->
+                  Box(modifier = Modifier.fillMaxSize()) {
                     NavHost(
-                        navController = navController,
-                        // App starts on trip selection (Home); login lives in the Profile tab
-                        startDestination = "home",
-                        modifier = Modifier.padding(paddingValues)
+                      navController = navController, startDestination = "home", modifier = Modifier.fillMaxSize()
                     ) {
-                        composable("auth") { AuthScreen(navController) }
-                        composable("home") { HomeScreen(navController) }
-                        composable("timeline/{tripId}") { backStackEntry ->
-                            val tripId = backStackEntry.arguments?.getString("tripId") ?: ""
-                            TimelineScreen(navController, tripId)
-                        }
-                        composable(
-                            "map/{tripId}",
-                            arguments = listOf(
-                                navArgument("addPlaceMode") { defaultValue = false },
-                                navArgument("placeIdForUpdate") { defaultValue = "" }
-                            )
-                        ) { backStackEntry ->
-                            val tripId = backStackEntry.arguments?.getString("tripId") ?: ""
-                            val addPlaceMode = backStackEntry.arguments?.getBoolean("addPlaceMode") ?: false
-                            val placeIdForUpdate = backStackEntry.arguments?.getString("placeIdForUpdate") ?: ""
-                            MapGlScreen(
-                                navController,
-                                tripId = tripId,
-                                addPlaceMode = addPlaceMode,
-                                placeIdForUpdate = placeIdForUpdate,
-                                onPlaceAdded = { lat, lon, name ->
-                                    // Edit target may come from AppSession or the route — an edit must
-                                    // never create a new place
-                                    val targetEditId = placeIdForUpdate.ifBlank { AppSession.mapEditPlaceId.value ?: "" }
-                                    Log.i(TAG_MAIN, "Map place added: tripId=$tripId, lat=$lat, lon=$lon, name='$name', placeIdForUpdate=$placeIdForUpdate, targetEditId='$targetEditId'")
-                                    if (targetEditId.isNotBlank()) {
-                                        // Edit: handled by the place detail screen (the editor)
-                                        AppSession.pendingMapPlaceUpdate.value = Triple(lat, lon, name)
-                                        AppSession.mapEditPlaceId.value = null
-                                        AppSession.clearPendingMapPlace()
-                                        navController.popBackStack()
-                                    } else {
-                                        // New place: open place detail in create mode with the picked
-                                        // coords — it asks for the name, creates, then stays open for editing
-                                        Log.i(TAG_MAIN, "Opening place detail in create mode: tripId=$tripId, lat=$lat, lon=$lon")
-                                        navController.navigate("place_new?tripId=$tripId&lat=$lat&lon=$lon")
-                                    }
-                                }
-                            )
-                        }
-                        composable(
-                            "place_new",
-                            arguments = listOf(
-                                navArgument("tripId") { defaultValue = "" },
-                                navArgument("lat") { defaultValue = "" },
-                                navArgument("lon") { defaultValue = "" },
-                                navArgument("day") { defaultValue = "" }
-                            )
-                        ) { backStackEntry ->
-                            val tripId = backStackEntry.arguments?.getString("tripId") ?: ""
-                            val lat = backStackEntry.arguments?.getString("lat")?.toDoubleOrNull()
-                            val lon = backStackEntry.arguments?.getString("lon")?.toDoubleOrNull()
-                            val day = backStackEntry.arguments?.getString("day")?.ifBlank { null }
-                            PlaceDetailScreen(
-                                navController,
-                                placeId = "",
-                                tripId = tripId,
-                                newPlaceLat = lat,
-                                newPlaceLon = lon,
-                                newPlaceDay = day
-                            )
-                        }
-                        composable(
-                            "place/{placeId}",
-                            arguments = listOf(
-                                navArgument("tripId") { defaultValue = "" }
-                            )
-                        ) { backStackEntry ->
-                            val placeId = backStackEntry.arguments?.getString("placeId") ?: ""
-                            val tripId = backStackEntry.arguments?.getString("tripId") ?: ""
-                            PlaceDetailScreen(
-                                navController,
-                                placeId = placeId,
-                                tripId = tripId
-                            )
-                        }
-                        composable("about") { AboutScreen(navController) }
-                        composable("profile") {
-                            Log.i(TAG_MAIN, "Profile screen")
-                            com.journalpix.ui.screen.ProfileScreen(navController)
-                        }
-                        composable("settings") {
-                            Log.i(TAG_MAIN, "Settings screen: native preferences")
-                            com.journalpix.ui.screen.SettingsScreen(navController)
-                        }
+                      composable("auth") {AuthScreen(navController)}
+                      composable("home") {HomeScreen(navController)}
+                      composable("timeline/{tripId}") {backStackEntry ->
+                        val tripId = backStackEntry.arguments?.getString("tripId") ?: ""
+                        TimelineScreen(navController, tripId)
+                      }
+                      composable("map/{tripId}", arguments = listOf(navArgument("addPlaceMode") {defaultValue = false}, navArgument("placeIdForUpdate") {defaultValue = ""})) {backStackEntry ->
+                        val tripId = backStackEntry.arguments?.getString("tripId") ?: ""
+                        val addPlaceMode = backStackEntry.arguments?.getBoolean("addPlaceMode") ?: false
+                        val placeIdForUpdate = backStackEntry.arguments?.getString("placeIdForUpdate") ?: ""
+                        MapGlScreen(
+                          navController, tripId = tripId, addPlaceMode = addPlaceMode, placeIdForUpdate = placeIdForUpdate, onPlaceAdded = {lat, lon, name ->
+                            val targetEditId = placeIdForUpdate.ifBlank {AppSession.mapEditPlaceId.value ?: ""}
+                            Log.i(TAG_MAIN, "Map place added: tripId=$tripId, lat=$lat, lon=$lon, name='$name', placeIdForUpdate=$placeIdForUpdate, targetEditId='$targetEditId'")
+                            if (targetEditId.isNotBlank()) {
+                              AppSession.pendingMapPlaceUpdate.value = Triple(lat, lon, name)
+                              AppSession.mapEditPlaceId.value = null
+                              AppSession.clearPendingMapPlace()
+                              navController.popBackStack()
+                            } else {
+                              Log.i(TAG_MAIN, "Opening place detail in create mode: tripId=$tripId, lat=$lat, lon=$lon")
+                              navController.navigate("place_new?tripId=$tripId&lat=$lat&lon=$lon")
+                            }
+                          })
+                      }
+                      composable(
+                        "place_new",
+                                 arguments = listOf(
+                                   navArgument("tripId") {defaultValue = ""},
+                                   navArgument("lat") {defaultValue = ""},
+                                   navArgument("lon") {defaultValue = ""},
+                                   navArgument("day") {defaultValue = ""})) {backStackEntry ->
+                        val tripId = backStackEntry.arguments?.getString("tripId") ?: ""
+                        val lat = backStackEntry.arguments?.getString("lat")?.toDoubleOrNull()
+                        val lon = backStackEntry.arguments?.getString("lon")?.toDoubleOrNull()
+                        val day = backStackEntry.arguments?.getString("day")?.ifBlank {null}
+                        PlaceDetailScreen(
+                          navController, placeId = "", tripId = tripId, newPlaceLat = lat, newPlaceLon = lon, newPlaceDay = day
+                        )
+                      }
+                      composable(
+                        "place/{placeId}", arguments = listOf(
+                        navArgument("tripId") {defaultValue = ""})) {backStackEntry ->
+                        val placeId = backStackEntry.arguments?.getString("placeId") ?: ""
+                        val tripId = backStackEntry.arguments?.getString("tripId") ?: ""
+                        PlaceDetailScreen(
+                          navController, placeId = placeId, tripId = tripId
+                        )
+                      }
+                      composable("about") {AboutScreen(navController)}
+                      composable("profile") {
+                        Log.i(TAG_MAIN, "Profile screen")
+                        com.journalpix.ui.screen.ProfileScreen(navController)
+                      }
+                      composable("settings") {
+                        Log.i(TAG_MAIN, "Settings screen: native preferences")
+                        com.journalpix.ui.screen.SettingsScreen(navController)
+                      }
+                    }
+
+                    // Floating rounded navigation bar overlaid at the bottom of the screen
+                    if (currentRoute != null && currentRoute != "auth") {
+                      NavigationBar(
+                        modifier = Modifier
+                          .align(Alignment.BottomCenter)
+                          .navigationBarsPadding()
+                          .padding(horizontal = 16.dp, vertical = 12.dp)
+                          .clip(RoundedCornerShape(28.dp)), tonalElevation = 6.dp
+                      ) {
+                        NavigationBarItem(selected = currentRoute == "home", onClick = {
+                          Log.i(TAG_MAIN, "Nav: home")
+                          navController.navigate("home") {
+                            popUpTo("home") {inclusive = true}
+                            launchSingleTop = true
+                          }
+                        }, icon = {Icon(Icons.Default.Home, contentDescription = "Home")}, label = {Text("Home")})
+                        NavigationBarItem(selected = currentRoute == "profile", onClick = {
+                          Log.i(TAG_MAIN, "Nav: profile (user)")
+                          navController.navigate("profile")
+                        }, icon = {Icon(Icons.Default.Person, contentDescription = "User")}, label = {Text("User")})
+                        NavigationBarItem(selected = currentRoute == "settings", onClick = {
+                          Log.i(TAG_MAIN, "Nav: settings")
+                          navController.navigate("settings")
+                        }, icon = {Icon(Icons.Default.Settings, contentDescription = "Settings")}, label = {Text("Settings")})
+                        NavigationBarItem(selected = currentRoute == "about", onClick = {
+                          Log.i(TAG_MAIN, "Nav: about")
+                          navController.navigate("about")
+                        }, icon = {Icon(Icons.Default.Info, contentDescription = "About")}, label = {Text("About")})
+                      }
                     }
                     }
                 }
