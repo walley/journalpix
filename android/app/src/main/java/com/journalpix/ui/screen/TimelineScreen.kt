@@ -422,8 +422,9 @@ fun TimelineScreen(navController:NavController, tripId:String) {
             Modifier.fillMaxSize(), contentAlignment = Alignment.Center
           ) {Text("No timeline data")}
         } else {
+          val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
           LazyColumn(
-            modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)
+            modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottom + 140.dp)
           ) {
             // Trip description — 4th column under TopBar, scrolls with page
             item(key = "trip-description", contentType = "description") {

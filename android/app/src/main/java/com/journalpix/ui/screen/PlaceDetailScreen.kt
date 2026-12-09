@@ -929,6 +929,11 @@ fun PlaceDetailScreen(
                   }
                 }
               }
+              Spacer(
+                modifier = Modifier
+                  .navigationBarsPadding()
+                  .height(120.dp)
+              )
             }
           }
         }

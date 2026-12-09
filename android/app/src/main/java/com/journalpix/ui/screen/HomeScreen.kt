@@ -125,8 +125,9 @@ fun HomeScreen(navController:NavController) {
             }
           }
         } else {
+          val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
           LazyColumn(
-            modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)
+            modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = navBarBottom + 120.dp)
           ) {
             items(tripViewModel.trips.value) {trip ->
               TripCard(trip = trip, onClick = {
